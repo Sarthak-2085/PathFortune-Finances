@@ -1,315 +1,129 @@
-import React, { useEffect, useState } from 'react';
-import { fetchForecast, fetchForecastModels, fetchForecastCompare } from '../services/api';
-import { ForecastResponse, ForecastModelsResponse, ForecastCompareResponse } from '../types';
-import { LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { LineChart as ChartIcon, Cpu, CheckCircle2, AlertCircle, TrendingUp, TrendingDown, Minus, BarChart3 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AxiosError } from 'axios';
+import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ErrorState } from '../components/common/ErrorState';
+import { fetchForecast, fetchForecastCompare, fetchForecastModels } from '../services/api';
+import type { ForecastCompareResponse, ForecastModelsResponse, ForecastResponse } from '../types';
 
-export const Forecasting: React.FC = () => {
-  const [view, setView] = useState<'single' | 'all'>('single');
-  const [metric, setMetric] = useState<'revenue' | 'expenses' | 'net_profit' | 'cash_flow'>('revenue');
-  const [horizon, setHorizon] = useState<number>(3);
-  
-  const [data, setData] = useState<ForecastResponse | null>(null);
-  const [modelsData, setModelsData] = useState<ForecastModelsResponse | null>(null);
-  const [compareData, setCompareData] = useState<ForecastCompareResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+const labels = { revenue: 'Revenue', expenses: 'Expenses', net_profit: 'Net profit', cash_flow: 'Cash-flow proxy' };
+const colors = { revenue: '#245b55', expenses: '#9a5832', net_profit: '#495a79', cash_flow: '#6b5280' };
+const panel = 'min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-6';
+const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
+const compact = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', notation: 'compact' });
+type Metric = keyof typeof labels;
+type Result =
+  | { kind: 'single'; forecast: ForecastResponse; comparison: ForecastModelsResponse }
+  | { kind: 'all'; comparison: ForecastCompareResponse }
+  | { kind: 'loading' }
+  | { kind: 'error' | 'unavailable'; message: string };
+
+export function Forecasting() {
+  const [metric, setMetric] = useState<Metric | 'all'>('revenue');
+  const [horizon, setHorizon] = useState(3);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<Result>({ kind: 'loading' });
 
   useEffect(() => {
-    loadData();
-  }, [metric, horizon, view]);
-
-  const loadData = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      if (view === 'single') {
-        const [forecastRes, modelsRes, compRes] = await Promise.all([
-          fetchForecast(metric, horizon),
-          fetchForecastModels(metric, horizon),
-          fetchForecastCompare(horizon)
-        ]);
-        setData(forecastRes);
-        setModelsData(modelsRes);
-        setCompareData(compRes);
+    let active = true;
+    setResult({ kind: 'loading' });
+    const request: Promise<Result> = metric === 'all'
+      ? fetchForecastCompare(horizon).then(comparison => ({ kind: 'all', comparison }))
+      : Promise.all([fetchForecast(metric, horizon), fetchForecastModels(metric, horizon)])
+          .then(([forecast, comparison]) => ({ kind: 'single', forecast, comparison }));
+    request.then(data => {
+      if (active) setResult(data);
+    }).catch(error => {
+      if (!active) return;
+      if (error instanceof AxiosError && error.response?.status === 422) {
+        setResult({ kind: 'unavailable', message: 'A forecast needs at least six consecutive months with recorded transactions.' });
       } else {
-        const compRes = await fetchForecastCompare(horizon);
-        setCompareData(compRes);
+        setResult({ kind: 'error', message: 'The forecast could not be loaded.' });
       }
-    } catch (err) {
-      console.error("Forecast error", err);
-      setError("Couldn't generate a forecast - this usually means there isn't enough historical data yet (at least 6 months is needed).");
-    } finally {
-      setLoading(false);
-    }
-  };
+    });
+    return () => { active = false; };
+  }, [metric, horizon, attempt]);
 
-  const getMetricColor = (m: string) => {
-    switch(m) {
-      case 'revenue': return '#0284c7';
-      case 'expenses': return '#e11d48';
-      case 'net_profit': return '#059669';
-      case 'cash_flow': return '#7c3aed';
-      default: return '#0284c7';
-    }
-  };
-
-  const renderTrendIcon = (direction: string) => {
-    if (direction === 'accelerating') return <TrendingUp size={16} className="text-emerald-500" />;
-    if (direction === 'decelerating') return <TrendingDown size={16} className="text-rose-500" />;
-    return <Minus size={16} className="text-slate-500" />;
-  };
-
-  if (error) {
-    return <ErrorState title="Forecast unavailable" message={error} onRetry={loadData} />;
-  }
-
-  if (loading || (!data && view === 'single') || (!compareData && view === 'all')) {
-    return <div className="p-8 text-center text-slate-400">Loading AI Forecasts...</div>;
-  }
+  const singleSeries = result.kind === 'single' ? [
+    ...result.forecast.historical_data.map(point => ({ month: point.month, actual: point.actual_value })),
+    ...result.forecast.forecast_data.map(point => ({ month: point.month, forecast: point.predicted_value })),
+  ] : [];
+  const selected = result.kind === 'single' ? result.comparison.models.find(model => model.is_selected) : undefined;
 
   return (
-    <div className="p-6 space-y-6">
-      {/* Top View Toggle & Controls */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
-        <div className="flex bg-slate-100 p-1 rounded-xl">
-          <button
-            onClick={() => setView('single')}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
-              view === 'single' ? 'bg-white text-brand-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <ChartIcon size={16} /> Single Metric
-          </button>
-          <button
-            onClick={() => setView('all')}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
-              view === 'all' ? 'bg-white text-brand-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <BarChart3 size={16} /> All Metrics Overview
-          </button>
-        </div>
-
-        <div className="flex items-center space-x-4">
-          {view === 'single' && (
-            <div className="flex items-center space-x-2">
-              <label className="text-xs font-semibold text-slate-700">Metric:</label>
-              <select
-                value={metric}
-                onChange={(e: any) => setMetric(e.target.value)}
-                className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 focus:outline-none"
-              >
-                <option value="revenue">Revenue</option>
-                <option value="expenses">Expenses</option>
-                <option value="net_profit">Net Profit</option>
-                <option value="cash_flow">Cash Flow</option>
-              </select>
-            </div>
-          )}
-
-          <div className="flex items-center space-x-2">
-            <label className="text-xs font-semibold text-slate-700">Horizon:</label>
-            <div className="flex space-x-1">
-              {[1, 3, 6].map((h) => (
-                <button
-                  key={h}
-                  onClick={() => setHorizon(h)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                    horizon === h ? 'bg-brand-600 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {h}M
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+    <div className="mx-auto max-w-[1440px] space-y-5 p-4 sm:p-6 lg:p-8">
+      <div className={panel + ' flex flex-wrap gap-4'}>
+        <label className="flex items-center gap-2 text-sm">Metric
+          <select className="rounded-md border border-slate-200 bg-white p-2" value={metric} onChange={event => setMetric(event.target.value as Metric | 'all')}>
+            {Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            <option value="all">All metrics</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm">Horizon
+          <select className="rounded-md border border-slate-200 bg-white p-2" value={horizon} onChange={event => setHorizon(Number(event.target.value))}>
+            {[1, 3, 6].map(months => <option key={months} value={months}>{months} {months === 1 ? 'month' : 'months'}</option>)}
+          </select>
+        </label>
       </div>
-
-      {view === 'single' && data && modelsData && compareData && (
-        <>
-          {/* Single Metric View */}
-          <div className="bg-slate-900 text-white rounded-2xl p-6 shadow-md flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div>
-              <div className="flex items-center space-x-2 text-brand-400 text-xs font-bold uppercase tracking-wider">
-                <Cpu size={16} />
-                <span>Optimal ML Model Selected</span>
-              </div>
-              <h2 className="text-2xl font-black mt-1 tracking-tight">{data.selected_model}</h2>
-              <div className="flex items-center mt-3 space-x-3">
-                <span className="flex items-center space-x-1 bg-slate-800 px-2 py-1 rounded text-xs">
-                  {renderTrendIcon(compareData.metrics.find(m => m.metric === metric)?.trend_direction || '')}
-                  <span className="capitalize text-slate-300">{compareData.metrics.find(m => m.metric === metric)?.trend_direction} Trend</span>
-                </span>
-              </div>
-            </div>
-
-            {/* Evaluation Metrics Cards */}
-            <div className="flex items-center space-x-4 bg-slate-800/80 p-4 rounded-xl border border-slate-700/80 shrink-0">
-              <div className="text-center">
-                <div className="text-[10px] text-slate-400 font-semibold uppercase">R² Score</div>
-                <div className="text-lg font-bold text-emerald-400">
-                  {modelsData.models.find(m => m.model_name === data.selected_model)?.metrics.R2.toFixed(3) || 'N/A'}
-                </div>
-              </div>
-              <div className="w-px h-8 bg-slate-700"></div>
-              <div className="text-center">
-                <div className="text-[10px] text-slate-400 font-semibold uppercase">MAPE</div>
-                <div className="text-base font-bold text-slate-200">{data.evaluation_metrics.MAPE}%</div>
-              </div>
-              <div className="w-px h-8 bg-slate-700"></div>
-              <div className="text-center">
-                <div className="text-[10px] text-slate-400 font-semibold uppercase">MAE</div>
-                <div className="text-base font-bold text-slate-200">₹{(data.evaluation_metrics.MAE/1000).toFixed(1)}k</div>
-              </div>
-            </div>
+      {(metric === 'cash_flow' || metric === 'all') && <p className="text-sm text-slate-600">The cash-flow proxy uses the same recorded income-minus-expenses calculation as net profit.</p>}
+      {result.kind === 'loading' && <p role="status" className="text-sm text-slate-600">Loading forecasts…</p>}
+      {result.kind === 'unavailable' && <p role="status" className={panel}>{result.message}</p>}
+      {result.kind === 'error' && <ErrorState title="Forecast unavailable" message={result.message} onRetry={() => setAttempt(value => value + 1)} />}
+      {(result.kind === 'all' || result.kind === 'single') && <section className={panel}>
+        <h2 className="text-lg font-semibold">Recorded history and projections</h2>
+        {result.kind === 'single' && <p className="mt-1 text-sm text-slate-600">{result.forecast.insights}</p>}
+        <div className="mt-5 h-72">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={result.kind === 'all' ? result.comparison.combined_chart_data : singleSeries}>
+              <CartesianGrid vertical={false} stroke="#e2e8f0" />
+              <XAxis dataKey="month" minTickGap={24} tick={{ fontSize: 11 }} />
+              <YAxis tick={{ fontSize: 11 }} tickFormatter={value => compact.format(value)} />
+              <Tooltip formatter={value => currency.format(Number(value))} />
+              <Legend />
+              {result.kind === 'single' ? [
+                <Line key="actual" dataKey="actual" name="Recorded" stroke="#475569" strokeWidth={2} dot={{ r: 2 }} isAnimationActive={false} />,
+                <Line key="forecast" dataKey="forecast" name="Projection" stroke="#245b55" strokeWidth={2} strokeDasharray="5 4" dot={{ r: 3 }} isAnimationActive={false} />,
+              ] : (Object.keys(labels) as Metric[]).filter(key => key !== 'cash_flow').flatMap(key => [
+                <Line key={key} dataKey={key} name={labels[key]} stroke={colors[key]} strokeWidth={2} dot={{ r: 2 }} isAnimationActive={false} />,
+                <Line key={key + '_forecast'} dataKey={key + '_forecast'} name={labels[key] + ' projection'} stroke={colors[key]} strokeWidth={2} strokeDasharray="5 4" dot={{ r: 3 }} isAnimationActive={false} />,
+              ])}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+        {result.kind === 'all' && <dl className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {result.comparison.metrics.map(item => <div key={item.metric} className="rounded-md bg-slate-50 p-3 text-sm">
+            <dt className="font-medium">{labels[item.metric as Metric]}</dt>
+            <dd className="mt-1">{item.formatted_current} recorded</dd>
+            <dd className="mt-1 text-brand-800">{item.formatted_prediction} projected · {item.forecast_month}</dd>
+          </div>)}
+        </dl>}
+      </section>}
+      {result.kind === 'single' && <section className={panel}>
+        <h2 className="text-lg font-semibold">Historical model comparison</h2>
+        <p className="mt-1 text-sm text-slate-600">{result.comparison.evaluation_note}</p>
+        {selected && <>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50"><tr><th className="p-2">Model</th><th className="p-2">Mean absolute error</th><th className="p-2">Root mean squared error</th></tr></thead>
+              <tbody>{result.comparison.models.map(model => <tr className="border-b border-slate-100" key={model.model_name}>
+                <th scope="row" className="p-2 font-medium">{model.model_name}{model.is_selected && ' · Selected'}</th>
+                <td className="p-2 tabular-nums">{currency.format(model.metrics.MAE)}</td>
+                <td className="p-2 tabular-nums">{currency.format(model.metrics.RMSE)}</td>
+              </tr>)}</tbody>
+            </table>
           </div>
-
-          {/* Main Forecast Chart */}
-          <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <div>
-                <h3 className="font-bold text-slate-900 text-base">Confidence Interval Forecast</h3>
-                <p className="text-xs text-slate-500">Historical actuals vs ML predictions with confidence bounds</p>
-              </div>
-            </div>
-
-            <div className="h-80 mt-6">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart 
-                  data={[
-                    ...data.historical_data.map(h => ({
-                      month: h.month,
-                      actual: h.actual_value,
-                      forecast: null,
-                      confidence: null
-                    })),
-                    ...data.forecast_data.map(f => ({
-                      month: f.month,
-                      actual: null,
-                      forecast: f.predicted_value,
-                      confidence: [f.confidence_lower, f.confidence_upper]
-                    }))
-                  ]} 
-                  margin={{ top: 10, right: 20, left: 0, bottom: 0 }}
-                >
-                  <defs>
-                    <linearGradient id="colorConfidence" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor={getMetricColor(metric)} stopOpacity={0.2}/>
-                      <stop offset="95%" stopColor={getMetricColor(metric)} stopOpacity={0.05}/>
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${(v/100000).toFixed(1)}L`} />
-                  <Tooltip formatter={(v: any) => v && typeof v !== 'object' ? [`₹${Number(v).toLocaleString('en-IN')}`, ''] : ['-', '']} />
-                  <Legend verticalAlign="top" height={36} wrapperStyle={{ fontSize: '11px' }} />
-                  
-                  <Area type="monotone" dataKey="confidence" stroke="none" fill="url(#colorConfidence)" name="Confidence Interval" />
-                  <Line type="monotone" dataKey="actual" stroke={getMetricColor(metric)} strokeWidth={3} dot={{ r: 4 }} name="Historical Actual" connectNulls={false} />
-                  <Line type="monotone" dataKey="forecast" stroke={getMetricColor(metric)} strokeWidth={3} strokeDasharray="6 6" dot={{ r: 5, fill: getMetricColor(metric) }} name="ML Forecast Prediction" connectNulls={false} />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* Model Comparison Table */}
-          <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs">
-            <h3 className="font-bold text-slate-900 text-base mb-1">Walk-Forward Model Benchmark</h3>
-            <div className="overflow-x-auto mt-4">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase">
-                    <th className="py-3 px-4">Algorithm</th>
-                    <th className="py-3 px-4 text-right">R² Score</th>
-                    <th className="py-3 px-4 text-right">MAPE (%)</th>
-                    <th className="py-3 px-4 text-right">MAE</th>
-                    <th className="py-3 px-4 text-right">RMSE</th>
-                    <th className="py-3 px-4 text-center">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {modelsData.models.map((model) => {
-                    const isBest = model.is_selected;
-                    return (
-                      <tr key={model.model_name} className={isBest ? 'bg-brand-50/50 font-semibold' : ''}>
-                        <td className="py-3 px-4 text-slate-900">{model.model_name}</td>
-                        <td className="py-3 px-4 text-right text-brand-600 font-bold">{model.metrics.R2.toFixed(3)}</td>
-                        <td className="py-3 px-4 text-right font-bold text-slate-900">{model.metrics.MAPE}%</td>
-                        <td className="py-3 px-4 text-right">₹{model.metrics.MAE.toLocaleString('en-IN')}</td>
-                        <td className="py-3 px-4 text-right">₹{model.metrics.RMSE.toLocaleString('en-IN')}</td>
-                        <td className="py-3 px-4 text-center">
-                          {isBest ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                              <CheckCircle2 size={12} className="mr-1" /> Best Model
-                            </span>
-                          ) : (
-                            <span className="text-slate-400 text-[11px]">Evaluated</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
-      )}
-
-      {view === 'all' && compareData && (
-        <>
-          {/* All Metrics Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {compareData.metrics.map(m => (
-              <div key={m.metric} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
-                <div className="flex justify-between items-start mb-2">
-                  <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">{m.metric.replace('_', ' ')}</div>
-                  {renderTrendIcon(m.trend_direction)}
-                </div>
-                <div>
-                  <div className="text-lg font-black text-slate-900">{m.formatted_current} <span className="text-[10px] text-slate-400 font-normal">current</span></div>
-                  <div className="text-sm font-bold text-brand-600 mt-1">{m.formatted_prediction} <span className="text-[10px] text-slate-400 font-normal">forecasted</span></div>
-                </div>
-                <div className="mt-3 text-xs flex items-center justify-between">
-                  <span className={`font-bold ${m.change_pct >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
-                    {m.change_pct >= 0 ? '+' : ''}{m.change_pct.toFixed(1)}%
-                  </span>
-                  <span className="text-slate-400">R²: {m.r2.toFixed(2)}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Combined Chart */}
-          <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <div>
-                <h3 className="font-bold text-slate-900 text-base">Combined Multi-Metric Forecast</h3>
-                <p className="text-xs text-slate-500">Comparing actuals and forecasted trends across all metrics</p>
-              </div>
-            </div>
-            <div className="h-96 mt-6">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={compareData.combined_chart_data} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${(v/100000).toFixed(1)}L`} />
-                  <Tooltip formatter={(v: any) => [`₹${Number(v).toLocaleString('en-IN')}`, '']} />
-                  <Legend verticalAlign="top" height={36} wrapperStyle={{ fontSize: '11px' }} />
-                  
-                  <Line type="monotone" dataKey="revenue" stroke={getMetricColor('revenue')} strokeWidth={2} dot={{r:3}} name="Revenue" />
-                  <Line type="monotone" dataKey="expenses" stroke={getMetricColor('expenses')} strokeWidth={2} dot={{r:3}} name="Expenses" />
-                  <Line type="monotone" dataKey="net_profit" stroke={getMetricColor('net_profit')} strokeWidth={2} dot={{r:3}} name="Net Profit" />
-                  <Line type="monotone" dataKey="cash_flow" stroke={getMetricColor('cash_flow')} strokeWidth={2} dot={{r:3}} name="Cash Flow" />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </>
-      )}
+          <details className="mt-4">
+            <summary className="cursor-pointer text-sm font-medium">See recorded and predicted values for {selected.model_name}</summary>
+            <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm">
+              <thead className="bg-slate-50"><tr><th className="p-2">Month</th><th className="p-2">Recorded</th><th className="p-2">Predicted at this horizon</th></tr></thead>
+              <tbody>{selected.backtest_predictions.map(point => <tr className="border-b border-slate-100" key={point.month}>
+                <th scope="row" className="p-2 font-medium">{point.month}</th>
+                <td className="p-2 tabular-nums">{currency.format(point.actual)}</td>
+                <td className="p-2 tabular-nums">{currency.format(point.predicted)}</td>
+              </tr>)}</tbody>
+            </table></div>
+          </details>
+        </>}
+      </section>}
     </div>
   );
-};
+}

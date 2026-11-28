@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { fetchInsights, fetchAnomalies, fetchAlerts, fetchRecommendations } from '../services/api';
 import { InsightCard as InsightType, Anomaly, SmartAlert, Recommendation } from '../types';
-import { Sparkles, AlertTriangle, ArrowRight, Lightbulb, ShieldAlert, Bell, BellRing, Target, TrendingUp, TrendingDown, DollarSign, Wrench, CheckCircle2, AlertCircle, Info, Shield } from 'lucide-react';
+import { Sparkles, AlertTriangle, Lightbulb, ShieldAlert, Bell, BellRing, Target, TrendingUp, DollarSign, Wrench, CheckCircle2, Info, Shield } from 'lucide-react';
 import { ErrorState } from '../components/common/ErrorState';
 
 export const AIInsights: React.FC = () => {
@@ -33,7 +33,7 @@ export const AIInsights: React.FC = () => {
       setRecommendations(recs);
     }).catch((err) => {
       console.error("Failed loading AI insights", err);
-      setError("Couldn't load AI insights, alerts, and recommendations.");
+      setError("Couldn't load alerts and recommendations.");
     }).finally(() => setLoading(false));
   };
 
@@ -46,7 +46,7 @@ export const AIInsights: React.FC = () => {
   }
 
   if (loading) {
-    return <div className="p-8 text-center text-slate-400">Synthesizing Decision Intelligence...</div>;
+    return <div className="p-8 text-center text-slate-400">Loading alerts and insights…</div>;
   }
 
   const criticalCount = alerts.filter(a => a.severity === 'critical').length;
@@ -130,7 +130,7 @@ export const AIInsights: React.FC = () => {
       <div className="space-y-4">
         <h3 className="font-bold text-slate-900 text-base flex items-center space-x-2">
           <Target size={18} className="text-brand-600" />
-          <span>Strategic AI Recommendations</span>
+          <span>Rule-based recommendations</span>
         </h3>
         
         {/* Tabs */}
@@ -202,22 +202,6 @@ export const AIInsights: React.FC = () => {
                   </div>
                 </div>
                 
-                <div className="md:w-64 shrink-0 bg-slate-50 rounded-xl p-5 border border-slate-100 flex flex-col justify-center">
-                  <div className="text-center mb-4">
-                    <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Estimated Impact</div>
-                    <div className="text-xl font-black text-emerald-600">{rec.impact_estimate}</div>
-                  </div>
-                  
-                  <div>
-                    <div className="flex justify-between text-[10px] font-bold text-slate-500 uppercase mb-1">
-                      <span>AI Confidence</span>
-                      <span>{rec.confidence}%</span>
-                    </div>
-                    <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden">
-                      <div className="h-full bg-brand-500 rounded-full" style={{ width: `${rec.confidence}%` }}></div>
-                    </div>
-                  </div>
-                </div>
               </div>
             </div>
           ))}
@@ -267,14 +251,14 @@ export const AIInsights: React.FC = () => {
         <div className="space-y-4">
           <h3 className="font-bold text-slate-900 text-base flex items-center space-x-2">
             <ShieldAlert size={18} className="text-rose-600" />
-            <span>Detected Spending Anomalies</span>
+            <span>Spending flags</span>
           </h3>
 
+          <p className="text-sm text-slate-600">These flags identify patterns to review against your invoices and transaction records.</p>
           {anomalies.length === 0 ? (
             <div className="text-center py-8 text-slate-400 text-xs bg-white border border-slate-200/90 rounded-2xl">
               <CheckCircle2 size={24} className="mx-auto mb-2 text-emerald-400" />
               <p className="font-semibold text-slate-500">No anomalies detected.</p>
-              <p className="mt-1">Your recent transactions are within expected patterns.</p>
             </div>
           ) : (
           <div className="space-y-3">
@@ -291,7 +275,7 @@ export const AIInsights: React.FC = () => {
                   <p className="text-xs text-slate-600 mt-1">{anom.explanation}</p>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-xs text-slate-400">Observed vs Expected</div>
+                  <div className="text-xs text-slate-400">Recorded vs category baseline</div>
                   <div className="text-sm font-bold text-rose-600">
                     ₹{anom.observed_value.toLocaleString('en-IN')} <span className="text-xs text-slate-500 font-normal">vs ₹{anom.expected_value.toLocaleString('en-IN')}</span>
                   </div>

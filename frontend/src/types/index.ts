@@ -15,7 +15,7 @@ export interface DashboardSummary {
   net_profit: KPISummary;
   cash_flow: KPISummary;
   profit_margin: KPISummary;
-  health_score: KPISummary;
+  health_score: KPISummary | null;
   monthly_trend: Array<{
     month: string;
     revenue: number;
@@ -60,7 +60,7 @@ export interface Transaction {
 }
 
 export interface FinancialHealth {
-  score: number;
+  score: number | null;
   rating: string;
   component_scores: Record<string, number>;
   positive_factors: string[];
@@ -87,9 +87,9 @@ export interface ForecastResponse {
   evaluation_metrics: {
     MAE: number;
     RMSE: number;
-    MAPE: number;
-  };
-  all_model_evaluations: Record<string, { MAE: number; RMSE: number; MAPE: number }>;
+  } | null;
+  all_model_evaluations: Record<string, { MAE: number; RMSE: number }>;
+  evaluation_note: string;
   historical_data: Array<{
     month: string;
     actual_value: number;
@@ -100,8 +100,6 @@ export interface ForecastResponse {
     month: string;
     predicted_value: number;
     formatted_value: string;
-    confidence_lower: number;
-    confidence_upper: number;
     is_forecast: boolean;
   }>;
   insights: string;
@@ -134,11 +132,10 @@ export interface ForecastCompareMetric {
   formatted_current: string;
   next_month_prediction: number;
   formatted_prediction: string;
-  change_pct: number;
-  trend_direction: 'accelerating' | 'decelerating' | 'stable';
+  forecast_month: string;
+  change_pct: number | null;
+  trend_direction: 'rising' | 'falling' | 'flat';
   selected_model: string;
-  mape: number;
-  r2: number;
 }
 
 export interface ForecastCompareResponse {
@@ -149,8 +146,8 @@ export interface ForecastCompareResponse {
 
 export interface ForecastModelDetail {
   model_name: string;
-  metrics: { MAE: number; RMSE: number; MAPE: number; R2: number };
-  test_predictions: Array<{ month: string; actual: number; predicted: number }>;
+  metrics: { MAE: number; RMSE: number };
+  backtest_predictions: Array<{ month: string; actual: number; predicted: number }>;
   is_selected: boolean;
 }
 
@@ -159,6 +156,7 @@ export interface ForecastModelsResponse {
   horizon_months: number;
   selected_model: string;
   models: ForecastModelDetail[];
+  evaluation_note: string;
 }
 
 // =============================================================================

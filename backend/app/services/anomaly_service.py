@@ -1,5 +1,4 @@
 from sqlalchemy.orm import Session
-from sqlalchemy import func
 import pandas as pd
 import numpy as np
 from sklearn.ensemble import IsolationForest
@@ -9,7 +8,7 @@ from app.services.analytics_service import format_inr
 def detect_anomalies(db: Session, business_id: str):
     """
     Hybrid Anomaly Detection Engine combining Isolation Forest for point anomalies
-    and Rolling Z-Score analysis for category spending spikes.
+    and a moving-average threshold for category spending spikes.
     """
     txs = db.query(Transaction).filter(Transaction.business_id == business_id).all()
     if not txs or len(txs) < 15:
@@ -72,7 +71,7 @@ def detect_anomalies(db: Session, business_id: str):
                         "observed_value": row['amount'],
                         "expected_value": round(cat_mean, 2),
                         "percentage_deviation": dev_pct,
-                        "explanation": f"Transaction of {format_inr(row['amount'])} for '{row['description']}' is {dev_pct}% above the category historical average of {format_inr(cat_mean)}."
+                        "explanation": f"Transaction of {format_inr(row['amount'])} for '{row['description']}' is {dev_pct}% above the category average of {format_inr(cat_mean)} after an Isolation Forest screen."
                     })
         except Exception:
             # Isolation Forest fitting failed on this dataset (e.g. degenerate
@@ -80,7 +79,7 @@ def detect_anomalies(db: Session, business_id: str):
             # rather than 500-ing the endpoint - point anomalies are simply skipped.
             pass
 
-    # 2. Monthly Category Level Spikes (MoM Z-Score)
+    # 2. Latest recorded expense month vs preceding recorded expense months.
     try:
         monthly_cat = df[df['type'] == 'Expense'].groupby(['month', 'category'])['amount'].sum().unstack(fill_value=0)
         for cat in monthly_cat.columns:
@@ -96,7 +95,6 @@ def detect_anomalies(db: Session, business_id: str):
                     dev = ((latest_val - prev_mean) / prev_mean) * 100
                     if dev > 40.0 and (latest_val - prev_mean) > 30000:
                         severity = "High" if dev > 100 else "Medium"
-                        # Avoid duplicate if already caught as point anomaly
                         anomalies.append({
                             "id": f"monthly_cat_{cat}_{latest_month}",
                             "transaction_id": None,
@@ -107,7 +105,7 @@ def detect_anomalies(db: Session, business_id: str):
                             "observed_value": latest_val,
                             "expected_value": round(prev_mean, 2),
                             "percentage_deviation": round(dev, 1),
-                            "explanation": f"{cat} spending reached {format_inr(latest_val)} in {latest_month}, which is {round(dev, 1)}% higher than the preceding 3-month moving average of {format_inr(prev_mean)}."
+                            "explanation": f"{cat} spending reached {format_inr(latest_val)} in {latest_month}, which is {round(dev, 1)}% higher than the average of the three preceding recorded expense months of {format_inr(prev_mean)}."
                         })
     except Exception:
         # Monthly aggregation failed (e.g. malformed category data) - point

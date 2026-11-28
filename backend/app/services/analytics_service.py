@@ -55,13 +55,16 @@ def get_monthly_aggregates(db: Session, business_id: str):
     pivoted.sort_values('month', inplace=True)
     return pivoted
 
+class NoTransactionsError(ValueError):
+    pass
+
 def get_dashboard_summary(db: Session, business_id: str) -> DashboardSummaryResponse:
     business = db.query(Business).filter(Business.id == business_id).first()
     business_name = business.name if business else "PathFortune Business"
 
     df_monthly = get_monthly_aggregates(db, business_id)
     if df_monthly.empty:
-        raise ValueError("No transaction data available.")
+        raise NoTransactionsError("No transaction data available.")
 
     # Latest month vs Previous month
     latest_row = df_monthly.iloc[-1]
@@ -191,12 +194,12 @@ def get_dashboard_summary(db: Session, business_id: str) -> DashboardSummaryResp
         ),
         health_score=KPISummary(
             value=health_score_val,
-            formatted_value=f"{health_score_val} / 100",
+            formatted_value=f"{health_score_val} / 100 (experimental)",
             change_pct=0.0,
             previous_value=health_score_val,
             direction="up" if health_score_val >= 75 else "down",
-            trend=[health_score_val] * len(rev_trend)
-        ),
+            trend=[]
+        ) if health_score_val is not None else None,
         monthly_trend=monthly_trend,
         expense_breakdown=exp_breakdown,
         revenue_breakdown=rev_breakdown,

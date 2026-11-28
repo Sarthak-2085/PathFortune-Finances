@@ -16,7 +16,6 @@ import { AIInsights } from './pages/AIInsights';
 import { ScenarioSimulator } from './pages/ScenarioSimulator';
 import { Reports } from './pages/Reports';
 import { DataImport } from './pages/DataImport';
-import { Settings } from './pages/Settings';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<string>('overview');
@@ -47,15 +46,13 @@ export function App() {
         return <Reports key={refreshKey} />;
       case 'import':
         return <DataImport key={refreshKey} />;
-      case 'settings':
-        return <Settings key={refreshKey} />;
       default:
         return <Overview key={refreshKey} onNavigateTab={setActiveTab} />;
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 font-sans flex text-slate-900 antialiased selection:bg-brand-100 selection:text-brand-900">
+    <div className="min-h-screen bg-slate-50 font-sans lg:flex text-slate-900 antialiased selection:bg-brand-100 selection:text-brand-900">
       {/* Collapsible Left Sidebar */}
       <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
 
@@ -65,7 +62,6 @@ export function App() {
         <Header 
           activeTab={activeTab} 
           onOpenAIChat={() => setAiChatOpen(true)}
-          onNavigateImport={() => setActiveTab('import')}
           onRefresh={() => setRefreshKey(k => k + 1)}
         />
 

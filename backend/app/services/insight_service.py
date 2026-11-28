@@ -71,15 +71,16 @@ def generate_insights(db: Session, business_id: str):
         })
 
     # 4. Financial Health Summary Insight
-    insights.append({
-        "id": "ins_health_summary",
-        "type": "health_summary",
-        "severity": "low" if health['score'] >= 75 else "medium",
-        "title": f"Overall Financial Health Score: {health['score']} / 100 ({health['rating']})",
-        "metric": "Health Score",
-        "change": 0.0,
-        "message": f"Business financial health rating is {health['rating']}. Primary positive driver: {health['positive_factors'][0] if health['positive_factors'] else 'Stable operations'}.",
-        "recommendation": f"Focus on addressing key risk factor: {health['risk_factors'][0] if health['risk_factors'] else 'Maintain current budget discipline'}."
-    })
+    if health["score"] is not None:
+        insights.append({
+            "id": "ins_health_summary",
+            "type": "health_summary",
+            "severity": "low" if health['score'] >= 75 else "medium",
+            "title": f"Experimental Financial Health Score: {health['score']} / 100 ({health['rating']})",
+            "metric": "Health Score",
+            "change": 0.0,
+            "message": f"Business financial health rating is {health['rating']}. Primary positive driver: {health['positive_factors'][0] if health['positive_factors'] else 'Stable operations'}.",
+            "recommendation": f"Focus on addressing key risk factor: {health['risk_factors'][0] if health['risk_factors'] else 'Maintain current budget discipline'}."
+        })
 
     return insights

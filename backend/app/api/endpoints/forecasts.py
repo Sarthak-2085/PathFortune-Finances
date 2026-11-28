@@ -2,11 +2,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.domain import Business
-from app.services.forecasting_service import generate_forecasts, forecast_all_metrics, get_model_comparison_detail
+from app.schemas.financial import ForecastResponse, ForecastCompareResponse, ForecastModelsResponse
+from app.services.forecasting_service import InsufficientHistoryError, generate_forecasts, forecast_all_metrics, get_model_comparison_detail
 
 router = APIRouter()
 
-@router.get("")
+@router.get("", response_model=ForecastResponse)
 def get_forecasting_data(
     metric: str = Query("revenue", enum=["revenue", "expenses", "net_profit", "cash_flow"]),
     horizon: int = Query(3, ge=1, le=6),
@@ -19,10 +20,10 @@ def get_forecasting_data(
 
     try:
         return generate_forecasts(db, business_id, horizon_months=horizon, target_metric=metric)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except InsufficientHistoryError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
-@router.get("/compare")
+@router.get("/compare", response_model=ForecastCompareResponse)
 def get_forecast_comparison(
     horizon: int = Query(3, ge=1, le=6),
     business_id: str = None,
@@ -34,10 +35,10 @@ def get_forecast_comparison(
 
     try:
         return forecast_all_metrics(db, business_id, horizon_months=horizon)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except InsufficientHistoryError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
-@router.get("/models")
+@router.get("/models", response_model=ForecastModelsResponse)
 def get_model_details(
     metric: str = Query("revenue", enum=["revenue", "expenses", "net_profit", "cash_flow"]),
     horizon: int = Query(3, ge=1, le=6),
@@ -50,5 +51,5 @@ def get_model_details(
 
     try:
         return get_model_comparison_detail(db, business_id, horizon_months=horizon, target_metric=metric)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except InsufficientHistoryError as e:
+        raise HTTPException(status_code=422, detail=str(e))

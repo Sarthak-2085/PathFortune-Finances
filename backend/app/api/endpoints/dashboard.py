@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.services.analytics_service import get_dashboard_summary
+from app.services.analytics_service import NoTransactionsError, get_dashboard_summary
 from app.schemas.financial import DashboardSummaryResponse
 
 router = APIRouter()
@@ -17,5 +17,5 @@ def read_dashboard_summary(business_id: str = None, db: Session = Depends(get_db
 
     try:
         return get_dashboard_summary(db, business_id)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except NoTransactionsError as e:
+        raise HTTPException(status_code=404, detail=str(e))

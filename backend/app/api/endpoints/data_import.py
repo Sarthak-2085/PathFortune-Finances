@@ -3,70 +3,63 @@ from sqlalchemy.orm import Session
 import pandas as pd
 import io
 import json
-from datetime import datetime
+from datetime import date
+from math import isfinite
+import re
+from threading import Lock
+from zipfile import BadZipFile
+from sqlalchemy import text
 from app.core.database import get_db
 from app.models.domain import Transaction, Business
 
 router = APIRouter()
+# Serialize import requests within this server process so retries see committed rows.
+import_lock = Lock()
+
+
+def optional_text(row, field, default):
+    value = row.get(field)
+    return default if pd.isna(value) else str(value).strip() or default
+
+def read_data_file(file):
+    try:
+        contents = io.BytesIO(file.file.read())
+        filename = (file.filename or "").lower()
+        if filename.endswith(".csv"):
+            return pd.read_csv(contents, dtype=str, keep_default_na=False)
+        if filename.endswith(".xlsx"):
+            return pd.read_excel(contents)
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame()
+    except (ValueError, OSError, TypeError, KeyError, BadZipFile):
+        raise HTTPException(status_code=400, detail="Could not read the file. Check that it is a valid CSV or XLSX.")
+    raise HTTPException(status_code=400, detail="Upload a CSV or XLSX file.")
+
 
 @router.post("/preview")
-async def preview_data_file(file: UploadFile = File(...)):
-    contents = await file.read()
-    filename = file.filename.lower()
+def preview_data_file(file: UploadFile = File(...)):
+    df = read_data_file(file)
+    return {
+        "filename": file.filename,
+        "columns": df.columns.tolist(),
+        "total_rows": len(df),
+        "preview": df.head(5).fillna("").to_dict(orient="records"),
+    }
 
-    try:
-        if filename.endswith(".csv"):
-            df = pd.read_csv(io.BytesIO(contents))
-        elif filename.endswith(".xlsx") or filename.endswith(".xls"):
-            df = pd.read_excel(io.BytesIO(contents))
-        else:
-            raise HTTPException(status_code=400, detail="Unsupported file format. Please upload CSV or Excel.")
-
-        columns = df.columns.tolist()
-        sample_rows = df.head(5).fillna("").to_dict(orient="records")
-        total_rows = len(df)
-
-        return {
-            "filename": file.filename,
-            "columns": columns,
-            "total_rows": total_rows,
-            "preview": sample_rows
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Error parsing file: {str(e)}")
 
 @router.post("/process")
-async def process_and_import_data(
+def process_and_import_data(
     file: UploadFile = File(...),
     column_mapping: str = Form(...),  # JSON string mapping system field -> CSV column
     business_id: str = None,
     db: Session = Depends(get_db)
 ):
-    if not business_id:
-        biz = db.query(Business).first()
-        business_id = biz.id if biz else None
-
     try:
         mapping = json.loads(column_mapping)
-    except Exception:
+    except json.JSONDecodeError:
         raise HTTPException(status_code=400, detail="Invalid JSON column mapping provided.")
 
-    contents = await file.read()
-    filename = file.filename.lower()
-
-    try:
-        if filename.endswith(".csv"):
-            df = pd.read_csv(io.BytesIO(contents))
-        elif filename.endswith(".xlsx") or filename.endswith(".xls"):
-            df = pd.read_excel(io.BytesIO(contents))
-        else:
-            raise HTTPException(status_code=400, detail="Unsupported file format. Please upload CSV or Excel.")
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Error parsing file: {str(e)}")
+    df = read_data_file(file)
 
     if df.empty:
         return {
@@ -74,90 +67,105 @@ async def process_and_import_data(
             "total_rows": 0,
             "imported_count": 0,
             "duplicates_skipped": 0,
+            "duplicate_rows": [],
             "error_count": 0,
             "errors": ["File contains no data rows."]
         }
 
-    # Reverse mapping for DataFrame rename
-    inv_map = {v: k for k, v in mapping.items() if v}
-    df.rename(columns=inv_map, inplace=True)
+    fields = {"date", "amount", "type", "description", "category",
+              "payment_method", "department", "vendor_customer"}
+    if not isinstance(mapping, dict) or any(
+        field not in fields or not isinstance(column, str)
+        for field, column in mapping.items()
+    ):
+        raise HTTPException(status_code=400, detail="Invalid column mapping.")
+    mapping = {field: column for field, column in mapping.items() if column}
+    if not {"date", "amount", "type"} <= mapping.keys():
+        raise HTTPException(status_code=400, detail="Map date, amount, and type before importing.")
+    if len(set(mapping.values())) != len(mapping) or not set(mapping.values()) <= set(df.columns):
+        raise HTTPException(status_code=400, detail="Map each field to a distinct column in the file.")
 
-    # Validation Engine
+    df = df[list(mapping.values())].rename(columns={column: field for field, column in mapping.items()})
+    with import_lock:
+        if db.get_bind().dialect.name == "sqlite":
+            # Reserve the write transaction before reading existing rows.
+            db.execute(text("BEGIN IMMEDIATE"))
+        business = db.get(Business, business_id) if business_id else db.query(Business).first()
+        if business is None:
+            raise HTTPException(status_code=404, detail="Business not found.")
+        return import_rows(db, business.id, df)
+
+
+def transaction_key(date, amount, description, kind, category, payment, department, counterparty):
+    return (
+        date, amount, *(str(value or "").strip().casefold()
+                        for value in (description, kind, category, payment, department, counterparty))
+    )
+
+
+def import_rows(db, business_id, df):
     errors = []
     valid_records = []
-    duplicate_count = 0
+    duplicate_rows = []
+    columns = (Transaction.date, Transaction.amount, Transaction.description, Transaction.type,
+               Transaction.category, Transaction.payment_method, Transaction.department,
+               Transaction.vendor_customer)
+    seen = {
+        transaction_key(*record)
+        for record in db.query(*columns).filter(Transaction.business_id == business_id)
+    }
 
-    for idx, row in df.iterrows():
-        row_num = idx + 2
-        
-        # Required fields check
-        if 'date' not in row or pd.isnull(row['date']):
-            errors.append(f"Row {row_num}: Missing date field.")
-            continue
-        if 'amount' not in row or pd.isnull(row['amount']):
-            errors.append(f"Row {row_num}: Missing amount field.")
-            continue
-
-        # Parse date
+    for row_num, (_, row) in enumerate(df.iterrows(), start=2):
+        raw_date = row["date"]
         try:
-            parsed_date = pd.to_datetime(row['date']).date()
-        except Exception:
-            errors.append(f"Row {row_num}: Invalid date format '{row['date']}'.")
+            if isinstance(raw_date, pd.Timestamp) and not pd.isna(raw_date):
+                parsed_date = raw_date.date()
+            elif isinstance(raw_date, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_date.strip()):
+                parsed_date = date.fromisoformat(raw_date.strip())
+            else:
+                raise ValueError
+        except (ValueError, TypeError, OverflowError):
+            errors.append(f"Row {row_num}: Provide a valid date (prefer YYYY-MM-DD).")
             continue
 
-        # Parse amount
         try:
-            amt = float(str(row['amount']).replace("₹", "").replace(",", "").strip())
-        except Exception:
-            errors.append(f"Row {row_num}: Invalid numerical amount '{row['amount']}'.")
+            amount = float(str(row["amount"]).replace("₹", "").replace(",", "").strip())
+            if not isfinite(amount) or amount <= 0:
+                raise ValueError
+        except (ValueError, OverflowError):
+            errors.append(f"Row {row_num}: Amount must be a finite positive number.")
             continue
 
-        if amt == 0:
-            errors.append(f"Row {row_num}: Amount cannot be zero.")
+        kind = optional_text(row, "type", "").capitalize()
+        if kind not in ("Income", "Expense"):
+            errors.append(f"Row {row_num}: Type must be Income or Expense.")
             continue
 
-        tx_type = str(row.get('type', 'Expense')).capitalize()
-        if tx_type not in ['Income', 'Expense']:
-            tx_type = 'Expense'
-
-        desc = str(row.get('description', 'Imported Transaction'))
-        cat = str(row.get('category', 'Other'))
-
-        # Check duplicate
-        exists = db.query(Transaction).filter(
-            Transaction.business_id == business_id,
-            Transaction.date == parsed_date,
-            Transaction.amount == amt,
-            Transaction.description == desc
-        ).first()
-
-        if exists:
-            duplicate_count += 1
+        description = optional_text(row, "description", "Imported Transaction")
+        category = optional_text(row, "category", "Other")
+        payment = optional_text(row, "payment_method", "Bank Transfer")
+        department = optional_text(row, "department", "General")
+        counterparty = optional_text(row, "vendor_customer", "")
+        key = transaction_key(parsed_date, amount, description, kind, category, payment, department, counterparty)
+        if key in seen:
+            duplicate_rows.append(row_num)
             continue
-
+        seen.add(key)
         valid_records.append(Transaction(
-            business_id=business_id,
-            date=parsed_date,
-            description=desc,
-            type=tx_type,
-            category=cat,
-            amount=amt,
-            payment_method=str(row.get('payment_method', 'Bank Transfer')),
-            department=str(row.get('department', 'General')),
-            vendor_customer=str(row.get('vendor_customer', '')),
-            status='Completed'
+            business_id=business_id, date=parsed_date, description=description,
+            type=kind, category=category, amount=amount, payment_method=payment,
+            department=department, vendor_customer=counterparty, status="Completed",
         ))
 
-    # Commit valid records
-    if valid_records:
-        db.add_all(valid_records)
-        db.commit()
+    db.add_all(valid_records)
+    db.commit()
 
     return {
-        "status": "Success" if valid_records or duplicate_count else "Failed",
+        "status": "Success" if valid_records or duplicate_rows else "Failed",
         "total_rows": len(df),
         "imported_count": len(valid_records),
-        "duplicates_skipped": duplicate_count,
+        "duplicates_skipped": len(duplicate_rows),
+        "duplicate_rows": duplicate_rows[:20],
         "error_count": len(errors),
-        "errors": errors[:10]  # Return top 10 errors
+        "errors": errors[:20],
     }

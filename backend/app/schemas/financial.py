@@ -72,14 +72,14 @@ class DashboardSummaryResponse(BaseModel):
     net_profit: KPISummary
     cash_flow: KPISummary
     profit_margin: KPISummary
-    health_score: KPISummary
+    health_score: Optional[KPISummary]
     monthly_trend: List[Dict[str, Any]]
     expense_breakdown: List[Dict[str, Any]]
     revenue_breakdown: List[Dict[str, Any]]
     budget_vs_actual: List[Dict[str, Any]]
 
 class FinancialHealthResponse(BaseModel):
-    score: int
+    score: Optional[int]
     rating: str
     component_scores: Dict[str, float]
     positive_factors: List[str]
@@ -97,16 +97,13 @@ class AnomalyResponse(BaseModel):
     percentage_deviation: float
     explanation: str
 
-class ForecastMetric(BaseModel):
-    period: str
-    predicted_value: float
-    confidence_lower: float
-    confidence_upper: float
-
 class ForecastResponse(BaseModel):
     horizon_months: int
-    model_name: str
-    metrics: Dict[str, float]  # MAE, RMSE, MAPE
+    target_metric: str
+    selected_model: str
+    evaluation_metrics: Optional[Dict[str, float]]
+    all_model_evaluations: Dict[str, Dict[str, float]]
+    evaluation_note: str
     historical_data: List[Dict[str, Any]]
     forecast_data: List[Dict[str, Any]]
     insights: str
@@ -151,8 +148,8 @@ class ManagementSummaryResponse(BaseModel):
 class ForecastModelDetail(BaseModel):
     """Per-model fitted vs actual values for comparison charts."""
     model_name: str
-    metrics: Dict[str, float]       # MAE, RMSE, MAPE, R2
-    test_predictions: List[Dict[str, Any]]  # [{month, actual, predicted}, ...]
+    metrics: Dict[str, float]       # MAE and RMSE
+    backtest_predictions: List[Dict[str, Any]]  # [{month, actual, predicted}, ...]
     is_selected: bool
 
 class ForecastCompareMetric(BaseModel):
@@ -162,11 +159,10 @@ class ForecastCompareMetric(BaseModel):
     formatted_current: str
     next_month_prediction: float
     formatted_prediction: str
-    change_pct: float               # predicted vs current, as percentage
-    trend_direction: str            # accelerating | decelerating | stable
+    forecast_month: str
+    change_pct: Optional[float]
+    trend_direction: str            # rising | falling | flat
     selected_model: str
-    mape: float
-    r2: float
 
 class ForecastCompareResponse(BaseModel):
     """Combined multi-metric forecast returned by /api/forecast/compare."""
@@ -180,6 +176,7 @@ class ForecastModelsResponse(BaseModel):
     horizon_months: int
     selected_model: str
     models: List[ForecastModelDetail]
+    evaluation_note: str
 
 
 # =============================================================================

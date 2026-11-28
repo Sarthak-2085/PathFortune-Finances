@@ -11,7 +11,7 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI(
     title=settings.PROJECT_NAME,
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
-    description="PathFortune Finances - AI-Powered Financial Intelligence & Decision Support Platform"
+    description="PathFortune Finances - Small-business financial analytics and planning demo"
 )
 
 # Enable CORS for React Vite frontend

@@ -278,8 +278,9 @@ def test_health_score_insufficient_data_does_not_crash():
     db2 = SessionLocal()
     result = calculate_health_score(db2, biz_id)
     db2.close()
-    assert 0 <= result["score"] <= 100
-    assert "risk_factors" in result
+    assert result["score"] is None
+    assert result["component_scores"] == {}
+    assert "six consecutive" in result["risk_factors"][0]
 
 
 # ---------------------------------------------------------------------------
@@ -384,3 +385,65 @@ def test_dashboard_summary_raises_clean_error_on_zero_transactions():
     with pytest.raises(ValueError):
         get_dashboard_summary(db2, biz_id)
     db2.close()
+
+
+def test_import_reports_missing_invalid_and_duplicate_rows(client):
+    csv = (
+        "date,description,type,category,amount,vendor_customer\n"
+        "2026-07-09,Import validation,Income,Software,123,\n"
+        "2026-07-09, import validation ,income,software,123,\n"
+        "2026-07-09,Import validation,Expense,Software,123,\n"
+        "2026-07-09,Missing type,,Software,123,\n"
+        "2026-07-09,Invalid type,Transfer,Software,123,\n"
+        "2026-07-09,Negative amount,Expense,Software,-123,\n"
+        "2026-07-09,Missing amount,Expense,Software,,\n"
+        "2026-07-09,Infinite amount,Expense,Software,inf,\n"
+        ",Missing date,Expense,Software,123,\n"
+        "2026-02-30,Impossible date,Expense,Software,123,\n"
+        "07/08/2026,Ambiguous date,Expense,Software,123,\n"
+    )
+    for expected in [(2, [3]), (0, [2, 3, 4])]:
+        response = client.post(
+            "/api/import/process",
+            files={"file": ("validation.csv", csv, "text/csv")},
+            data={"column_mapping": MAPPING},
+        )
+        assert response.status_code == 200
+        report = response.json()
+        assert report["total_rows"] == 11
+        assert report["imported_count"] == expected[0]
+        assert report["duplicate_rows"] == expected[1]
+        assert report["duplicates_skipped"] == len(expected[1])
+        assert report["error_count"] == 8
+        assert [message.split(":")[0] for message in report["errors"]] == [
+            f"Row {row}" for row in range(5, 13)
+        ]
+
+
+def test_import_requires_type_column_mapping(client):
+    response = client.post(
+        "/api/import/process",
+        files={"file": ("missing-type.csv", "date,amount\n2026-07-09,123\n", "text/csv")},
+        data={"column_mapping": '{"date":"date","amount":"amount"}'},
+    )
+    assert response.status_code == 400
+    assert "type" in response.json()["detail"]
+
+
+def test_import_xlsx_accepts_excel_date_cells(client):
+    from openpyxl import Workbook
+
+    book = Workbook()
+    sheet = book.active
+    sheet.append(["recorded", "direction", "value"])
+    sheet.append([date(2026, 7, 10), "Income", 430.25])
+    data = io.BytesIO()
+    book.save(data)
+    response = client.post(
+        "/api/import/process",
+        files={"file": ("sample.xlsx", data.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"column_mapping": '{"date":"recorded","type":"direction","amount":"value"}'},
+    )
+    assert response.status_code == 200
+    assert response.json()["imported_count"] == 1
+    assert response.json()["error_count"] == 0

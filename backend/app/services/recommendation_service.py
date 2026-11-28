@@ -99,14 +99,14 @@ def generate_recommendations(db: Session, business_id: str) -> list:
             priority="critical",
             title="Financial Anomalies Detected",
             description=f"Found {len(anomalies)} unusual transactions or patterns that require immediate review.",
-            impact_estimate="Prevent Fraud/Errors",
+            impact_estimate="Review unusual spending",
             confidence=95,
             data_evidence={"anomaly_count": len(anomalies)},
             action_items=["Review flagged transactions in dashboard", "Verify authorization for large expenses"]
         )
 
-    health_score = health_data.get("score", 100)
-    if health_score < 70:
+    health_score = health_data["score"]
+    if health_score is not None and health_score < 70:
         add_rec(
             category="Risk Mitigation",
             priority="critical",

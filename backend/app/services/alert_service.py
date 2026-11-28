@@ -57,20 +57,20 @@ def generate_alerts(db: Session, business_id: str) -> list:
             recommended_action="Review upcoming expenses and identify potential savings."
         )
 
-    health_score = health_data.get("score", 100)
-    if health_score < 60:
+    health_score = health_data["score"]
+    if health_score is not None and health_score < 60:
         add_alert(
             alert_type="threshold", severity="critical",
             title="Critical Health Score",
-            message=f"Overall financial health score has dropped to {health_score}/100.",
+            message=f"Overall experimental financial health score is {health_score}/100.",
             metric="health_score", current_value=str(health_score), threshold_value="60",
             recommended_action="Conduct a comprehensive financial review immediately."
         )
-    elif health_score < 75:
+    elif health_score is not None and health_score < 75:
         add_alert(
             alert_type="threshold", severity="warning",
             title="Declining Health Score",
-            message=f"Financial health score is currently at {health_score}/100.",
+            message=f"Experimental financial health score is currently at {health_score}/100.",
             metric="health_score", current_value=str(health_score), threshold_value="75",
             recommended_action="Review the risk factors in your health dashboard."
         )

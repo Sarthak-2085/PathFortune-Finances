@@ -316,3 +316,39 @@ def test_source_field_present_on_chat_response(client, business_id, monkeypatch)
     )
     assert resp.status_code == 200
     assert resp.json()["source"] == "fallback"
+
+
+def test_fallback_distinguishes_recorded_profit_from_projection(client, business_id, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    url = f"/api/ai/chat?business_id={business_id}"
+    recorded = client.post(url, json={"question": "What was my recorded net profit?"}).json()
+    context = recorded["grounded_context_used"]
+    assert "Recorded net profit" in recorded["answer"]
+    assert context["kpis"]["net_profit"] in recorded["answer"]
+    assert "projection" not in recorded["answer"].lower()
+
+    projected = client.post(url, json={"question": "Forecast next month's net profit"}).json()
+    forecast = context["forecasts"]["metrics"]["net_profit"]
+    assert f"Net profit projection for {forecast['forecast_month']}" in projected["answer"]
+    assert forecast["next_month_prediction"] in projected["answer"]
+    assert f"Latest recorded figure: {context['kpis']['net_profit']}" in projected["answer"]
+
+    missing = client.post(url, json={"question": "What was my actual profit in 1999-01?"}).json()
+    assert "No recorded figures for 1999-01" in missing["answer"]
+
+
+def test_fallback_reports_unavailable_forecast_for_sparse_data(client, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    with SessionLocal() as db:
+        business = Business(name="PytestSparseChat")
+        db.add(business)
+        db.flush()
+        business_id = business.id
+        db.add(Transaction(business_id=business_id, date=datetime.date(2025, 1, 15),
+                           description="Sample income", type="Income", category="Test", amount=400))
+        db.commit()
+    url = f"/api/ai/chat?business_id={business_id}"
+    result = client.post(url, json={"question": "Forecast revenue."})
+    assert result.status_code == 200
+    assert "Forecast unavailable" in result.json()["answer"]
+    assert "six consecutive months" in result.json()["answer"]

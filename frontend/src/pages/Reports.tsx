@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { fetchMonthlyReport } from '../services/api';
-import { FileText, Download, Printer, CheckCircle2, ShieldAlert } from 'lucide-react';
+import { Download, Printer, ShieldAlert } from 'lucide-react';
 import { ErrorState } from '../components/common/ErrorState';
 
 export const Reports: React.FC = () => {
@@ -49,8 +49,8 @@ export const Reports: React.FC = () => {
       ['Expense Change', report.kpis.expense_change],
       ['Net Profit', report.kpis.net_profit],
       ['Profit Margin', report.kpis.profit_margin],
-      ['Cash Flow', report.kpis.cash_flow],
-      ['Financial Health Score', report.kpis.health_score],
+      ['Cash-flow proxy (recorded income less expenses)', report.kpis.cash_flow],
+      ['Experimental financial health score', report.kpis.health_score],
       [],
       ['Budget Category', 'Allocated', 'Spent', 'Status']
     ];
@@ -114,13 +114,13 @@ export const Reports: React.FC = () => {
         {/* Document Header */}
         <div className="border-b border-slate-200 pb-6 flex items-start justify-between">
           <div>
-            <div className="text-xs font-bold text-brand-600 uppercase tracking-widest">PATHFORTUNE FINANCES AI</div>
+            <div className="text-xs font-bold text-brand-600 uppercase tracking-widest">PathFortune Finances · Demo</div>
             <h1 className="text-2xl font-black text-slate-900 mt-1">{report.business_name}</h1>
             <p className="text-xs text-slate-500 mt-1">Executive Financial Management Report — {report.period}</p>
           </div>
           <div className="text-right text-xs text-slate-400">
             <div>Generated: {new Date().toLocaleDateString()}</div>
-            <div>Confidential Business Document</div>
+            <div>Synthetic demo workspace</div>
           </div>
         </div>
 
@@ -149,7 +149,7 @@ export const Reports: React.FC = () => {
               <div className="text-base font-bold text-emerald-600 mt-1">{report.kpis.net_profit}</div>
             </div>
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-              <div className="text-slate-500 font-semibold">Health Score</div>
+              <div className="text-slate-500 font-semibold">Experimental health score</div>
               <div className="text-base font-bold text-brand-600 mt-1">{report.kpis.health_score}</div>
             </div>
           </div>
@@ -169,9 +169,11 @@ export const Reports: React.FC = () => {
 
         {/* 4. Next Month Forecast */}
         <div className="space-y-2">
-          <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider text-brand-700">4. Time-Series Predictive Projection</h3>
+          <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider text-brand-700">4. Revenue projection</h3>
           <div className="p-4 bg-brand-50/50 rounded-xl border border-brand-100 text-xs text-slate-800">
-            Next month revenue is predicted at <strong>{report.next_month_forecast?.formatted_value}</strong> based on recent historical trends.
+            {report.next_month_forecast
+              ? <>Projected revenue for {report.next_month_forecast.month} is <strong>{report.next_month_forecast.formatted_value}</strong>.</>
+              : 'A projection needs six consecutive months with recorded transactions.'}
           </div>
         </div>
 

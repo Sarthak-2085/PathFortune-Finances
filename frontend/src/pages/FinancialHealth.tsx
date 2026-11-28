@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { fetchFinancialHealth } from '../services/api';
 import { FinancialHealth as HealthType } from '../types';
-import { ShieldCheck, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
+import { ShieldCheck, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { ErrorState } from '../components/common/ErrorState';
 
 export const FinancialHealth: React.FC = () => {
@@ -30,8 +30,15 @@ export const FinancialHealth: React.FC = () => {
   }
 
   if (loading || !data) {
-    return <div className="p-8 text-center text-slate-400">Computing Multi-Factor Financial Health Score...</div>;
+    return <div className="p-8 text-center text-slate-400">Loading experimental score…</div>;
   }
+
+  if (data.score === null) return (
+    <section className="m-6 rounded-xl border border-slate-200 bg-white p-6">
+      <h2 className="font-semibold">Score unavailable</h2>
+      <p className="mt-2 text-sm text-slate-600">{data.risk_factors[0]}</p>
+    </section>
+  );
 
   return (
     <div className="p-6 space-y-6">
@@ -53,7 +60,7 @@ export const FinancialHealth: React.FC = () => {
             </div>
             <h2 className="text-xl font-bold text-slate-900">Financial Health Index</h2>
             <p className="text-xs text-slate-500 max-w-md mt-1">
-              Calculated using transparent 6-factor weightings for viva presentation explainability.
+              This experimental score uses project-defined weights and thresholds. Its ratings have not been validated for business decisions.
             </p>
           </div>
         </div>
