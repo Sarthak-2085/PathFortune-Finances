@@ -56,7 +56,7 @@ export function Overview({ onNavigateTab }: { onNavigateTab: (tab: string) => vo
     { label: 'Net profit', value: data.net_profit, detail: 'Revenue less expenses' },
   ];
   const overruns = data.budget_vs_actual.filter(item => item.status === 'Over Budget');
-  const flagged = Array.isArray(alerts) ? alerts.slice(0, 2) : [];
+  const flagged = Array.isArray(alerts) ? alerts.slice(0, 1) : [];
   const next = typeof forecast === 'object' ? forecast.forecast_data[0] : undefined;
   const latestMonth = data.monthly_trend.at(-1)?.month;
 
@@ -78,7 +78,7 @@ export function Overview({ onNavigateTab }: { onNavigateTab: (tab: string) => vo
         </dl>
       </section>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <section className={panel} aria-labelledby="trend">
           <h2 id="trend" className="text-lg font-semibold tracking-tight">Monthly performance</h2>
           <p className="mt-1 text-sm text-slate-600">Last 12 months with recorded transactions · INR</p>
@@ -106,7 +106,7 @@ export function Overview({ onNavigateTab }: { onNavigateTab: (tab: string) => vo
             {alerts === 'error' && <p className="mt-2 text-sm text-slate-600">Spending flags are temporarily unavailable.</p>}
             {Array.isArray(alerts) && !flagged.length && !overruns.length && <p className="mt-2 text-sm text-slate-600">No spending flags or budget overruns found in the available data.</p>}
             <ul className="divide-y divide-slate-100">
-              {overruns.slice(0, 2).map(item => <li className="py-3 text-sm" key={item.category}>
+              {overruns.slice(0, 1).map(item => <li className="py-3 text-sm" key={item.category}>
                 <p className="font-medium">{item.category} is over budget</p>
                 <p className="text-slate-600">{item.formatted_spent} spent against {item.formatted_allocated} allocated.</p>
               </li>)}
